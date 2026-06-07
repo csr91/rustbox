@@ -4,23 +4,352 @@
   <meta charset="UTF-8" />
   <title>RustBox</title>
   <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
     body {
       background: #0f0f0f;
-      color: #ffffff;
+      color: #e0e0e0;
       font-family: monospace;
-      display: flex;
-      justify-content: center;
-      align-items: center;
       height: 100vh;
-      margin: 0;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+      user-select: none;
     }
-    h1 {
-      font-size: 2rem;
-      color: #e07b39;
+
+    header {
+      padding: 10px 16px;
+      border-bottom: 1px solid #2a2a2a;
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      flex-shrink: 0;
     }
+
+    header h1 { font-size: 1rem; color: #e07b39; letter-spacing: 0.05em; }
+    #status { font-size: 0.75rem; color: #555; }
+
+    #workspace {
+      display: flex;
+      flex: 1;
+      overflow: hidden;
+    }
+
+    /* ── Paneles ── */
+    #left-panel {
+      display: flex;
+      flex-direction: column;
+      width: 50%;
+      min-width: 200px;
+      overflow: hidden;
+    }
+
+    #right-panel {
+      display: flex;
+      flex-direction: column;
+      flex: 1;
+      min-width: 200px;
+      overflow: hidden;
+    }
+
+    #code-area {
+      display: flex;
+      flex-direction: column;
+      flex: 1;
+      overflow: hidden;
+    }
+
+    #deps-area {
+      display: flex;
+      flex-direction: column;
+      height: 160px;
+      min-height: 60px;
+      overflow: hidden;
+    }
+
+    .panel-label {
+      font-size: 0.68rem;
+      color: #444;
+      padding: 6px 12px 3px;
+      text-transform: uppercase;
+      letter-spacing: 0.1em;
+      flex-shrink: 0;
+    }
+
+    textarea {
+      flex: 1;
+      background: transparent;
+      border: none;
+      outline: none;
+      color: #e0e0e0;
+      font-family: monospace;
+      font-size: 0.85rem;
+      padding: 6px 12px 10px;
+      resize: none;
+      line-height: 1.6;
+      user-select: text;
+    }
+
+    textarea::placeholder { color: #2e2e2e; }
+
+    #output {
+      flex: 1;
+      padding: 6px 12px 10px;
+      overflow-y: auto;
+      white-space: pre-wrap;
+      font-size: 0.85rem;
+      line-height: 1.6;
+      color: #444;
+      user-select: text;
+    }
+
+    #output.stdout { color: #7ec88a; }
+    #output.stderr { color: #e07b39; }
+
+    /* ── Divisores ── */
+    .splitter-v {
+      width: 4px;
+      background: #1e1e1e;
+      cursor: col-resize;
+      flex-shrink: 0;
+      transition: background 0.15s;
+    }
+    .splitter-v:hover, .splitter-v.active { background: #e07b39; }
+
+    .splitter-h {
+      height: 4px;
+      background: #1e1e1e;
+      cursor: row-resize;
+      flex-shrink: 0;
+      transition: background 0.15s;
+    }
+    .splitter-h:hover, .splitter-h.active { background: #e07b39; }
+
+    /* ── Footer ── */
+    footer {
+      padding: 8px 16px;
+      border-top: 1px solid #2a2a2a;
+      display: flex;
+      gap: 10px;
+      align-items: center;
+      flex-shrink: 0;
+    }
+
+    button {
+      background: #e07b39;
+      color: #0f0f0f;
+      border: none;
+      padding: 6px 18px;
+      font-family: monospace;
+      font-size: 0.85rem;
+      cursor: pointer;
+      font-weight: bold;
+    }
+
+    button:disabled { background: #2a2a2a; color: #444; cursor: not-allowed; }
+
+    #btn-clear {
+      background: transparent;
+      color: #555;
+      border: 1px solid #2a2a2a;
+    }
+    #btn-clear:hover:not(:disabled) { color: #e0e0e0; border-color: #555; }
   </style>
 </head>
 <body>
-  <h1>Hola mundo — RustBox</h1>
+
+  <header>
+    <span id="status"></span>
+  </header>
+
+  <div id="workspace">
+    <div id="left-panel">
+      <div id="code-area">
+        <span class="panel-label">Código</span>
+        <textarea id="code" spellcheck="false" placeholder="// Pegá tu programa Rust acá
+fn main() {
+    println!(\"Hola mundo\");
+}"></textarea>
+      </div>
+      <div class="splitter-h" id="splitter-h"></div>
+      <div id="deps-area">
+        <span class="panel-label">Dependencias</span>
+        <textarea id="deps" spellcheck="false" placeholder='serde = { version = "1", features = ["derive"] }
+serde_json = "1"'></textarea>
+      </div>
+    </div>
+
+    <div class="splitter-v" id="splitter-v"></div>
+
+    <div id="right-panel">
+      <span class="panel-label">Output</span>
+      <div id="output">// El resultado aparece acá</div>
+    </div>
+  </div>
+
+  <footer>
+    <button id="btn-run">Ejecutar</button>
+    <button id="btn-clear">Limpiar</button>
+  </footer>
+
+  <script>
+    // ── Divisor vertical (izquierda / derecha) ──
+    (function () {
+      const splitter = document.getElementById('splitter-v');
+      const leftPanel = document.getElementById('left-panel');
+      const workspace = document.getElementById('workspace');
+      let dragging = false, startX, startW;
+
+      splitter.addEventListener('mousedown', e => {
+        dragging = true;
+        startX = e.clientX;
+        startW = leftPanel.offsetWidth;
+        splitter.classList.add('active');
+        e.preventDefault();
+      });
+
+      document.addEventListener('mousemove', e => {
+        if (!dragging) return;
+        const delta = e.clientX - startX;
+        const total = workspace.offsetWidth;
+        const newW = Math.min(Math.max(startW + delta, 200), total - 200 - 4);
+        leftPanel.style.width = newW + 'px';
+      });
+
+      document.addEventListener('mouseup', () => {
+        if (dragging) { dragging = false; splitter.classList.remove('active'); }
+      });
+    })();
+
+    // ── Divisor horizontal (código / deps) ──
+    (function () {
+      const splitter = document.getElementById('splitter-h');
+      const codeArea = document.getElementById('code-area');
+      const depsArea = document.getElementById('deps-area');
+      const leftPanel = document.getElementById('left-panel');
+      let dragging = false, startY, startCodeH, startDepsH;
+
+      splitter.addEventListener('mousedown', e => {
+        dragging = true;
+        startY = e.clientY;
+        startCodeH = codeArea.offsetHeight;
+        startDepsH = depsArea.offsetHeight;
+        splitter.classList.add('active');
+        e.preventDefault();
+      });
+
+      document.addEventListener('mousemove', e => {
+        if (!dragging) return;
+        const delta = e.clientY - startY;
+        const newCodeH = Math.max(startCodeH + delta, 60);
+        const newDepsH = Math.max(startDepsH - delta, 60);
+        codeArea.style.flex = 'none';
+        codeArea.style.height = newCodeH + 'px';
+        depsArea.style.height = newDepsH + 'px';
+      });
+
+      document.addEventListener('mouseup', () => {
+        if (dragging) { dragging = false; splitter.classList.remove('active'); }
+      });
+    })();
+
+    // ── Lógica principal ──
+    const { invoke } = window.__TAURI__.core;
+    const { listen } = window.__TAURI__.event;
+
+    const codeEl   = document.getElementById('code');
+    const depsEl   = document.getElementById('deps');
+    const outputEl = document.getElementById('output');
+    const statusEl = document.getElementById('status');
+    const btnRun   = document.getElementById('btn-run');
+    const btnClear = document.getElementById('btn-clear');
+
+    let currentPath = null;
+
+    async function doNuevo() {
+      codeEl.value = '';
+      depsEl.value = '';
+      outputEl.textContent = '// El resultado aparece acá';
+      outputEl.className = '';
+      currentPath = null;
+      statusEl.textContent = '';
+    }
+
+    async function doAbrir() {
+      try {
+        const result = await invoke('open_file');
+        if (!result) return;
+        codeEl.value = result.code;
+        depsEl.value = result.deps;
+        currentPath = result.path;
+        statusEl.textContent = result.path.split(/[\\/]/).pop();
+      } catch (e) {
+        statusEl.textContent = 'error al abrir';
+      }
+    }
+
+    async function doGuardar(forceDialog = false) {
+      try {
+        const path = await invoke('save_file', {
+          code: codeEl.value,
+          deps: depsEl.value,
+          path: forceDialog ? null : currentPath,
+        });
+        currentPath = path;
+        statusEl.textContent = path.split(/[\\/]/).pop();
+      } catch (e) {
+        if (String(e) !== 'Cancelado') statusEl.textContent = 'error al guardar';
+      }
+    }
+
+    listen('menu:nuevo',       () => doNuevo());
+    listen('menu:abrir',       () => doAbrir());
+    listen('menu:guardar',     () => doGuardar(false));
+    listen('menu:guardar-como',() => doGuardar(true));
+
+    document.addEventListener('keydown', e => {
+      if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
+        e.preventDefault();
+        if (!btnRun.disabled) btnRun.click();
+      }
+    });
+
+    btnRun.addEventListener('click', async () => {
+      const code = codeEl.value.trim();
+      if (!code) return;
+
+      btnRun.disabled = true;
+      statusEl.textContent = 'compilando...';
+      outputEl.textContent = '';
+      outputEl.className = '';
+
+      try {
+        const result = await invoke('run_snippet', { code, deps: depsEl.value });
+
+        if (result.success) {
+          outputEl.textContent = result.stdout || '(sin output)';
+          outputEl.className = 'stdout';
+          statusEl.textContent = 'ok';
+        } else {
+          outputEl.textContent = result.stderr || result.stdout || '(sin output)';
+          outputEl.className = 'stderr';
+          statusEl.textContent = 'error';
+        }
+      } catch (e) {
+        outputEl.textContent = String(e);
+        outputEl.className = 'stderr';
+        statusEl.textContent = 'error';
+      } finally {
+        btnRun.disabled = false;
+      }
+    });
+
+    btnClear.addEventListener('click', () => {
+      outputEl.textContent = '// El resultado aparece acá';
+      outputEl.className = '';
+      statusEl.textContent = '';
+    });
+  </script>
+
 </body>
 </html>
