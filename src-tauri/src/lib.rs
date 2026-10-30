@@ -1,3 +1,4 @@
+mod csv_analyzer;
 mod files;
 mod runner;
 
@@ -10,6 +11,27 @@ struct RunOutput {
     stdout: String,
     stderr: String,
     success: bool,
+}
+
+#[derive(Serialize)]
+struct CsvAnalysisOutput {
+    path: String,
+    filename: String,
+    headers: Vec<String>,
+    row_count: usize,
+    sample: Vec<Vec<String>>,
+}
+
+#[tauri::command]
+fn analyze_csv() -> Result<Option<CsvAnalysisOutput>, String> {
+    let result = csv_analyzer::analyze()?;
+    Ok(result.map(|a| CsvAnalysisOutput {
+        path: a.path,
+        filename: a.filename,
+        headers: a.headers,
+        row_count: a.row_count,
+        sample: a.sample,
+    }))
 }
 
 #[derive(Serialize)]
@@ -85,7 +107,7 @@ pub fn run() {
 
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![run_snippet, open_file, save_file])
+        .invoke_handler(tauri::generate_handler![run_snippet, open_file, save_file, analyze_csv])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
 }

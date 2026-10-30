@@ -125,6 +125,82 @@
     }
     .splitter-h:hover, .splitter-h.active { background: #e07b39; }
 
+    /* ── Modal Nuevo ── */
+    .modal {
+      position: fixed;
+      inset: 0;
+      background: rgba(0,0,0,0.7);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      z-index: 100;
+    }
+
+    .modal.hidden { display: none; }
+
+    .modal-panel {
+      background: #141414;
+      border: 1px solid #2a2a2a;
+      padding: 32px;
+      min-width: 520px;
+    }
+
+    .modal-title {
+      font-size: 0.7rem;
+      color: #444;
+      text-transform: uppercase;
+      letter-spacing: 0.1em;
+      margin-bottom: 24px;
+    }
+
+    .modal-options {
+      display: flex;
+      gap: 12px;
+    }
+
+    .option-card {
+      flex: 1;
+      background: #0f0f0f;
+      border: 1px solid #2a2a2a;
+      color: #e0e0e0;
+      font-family: monospace;
+      padding: 20px 16px;
+      cursor: pointer;
+      text-align: left;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      transition: border-color 0.15s;
+    }
+
+    .option-card:hover:not(:disabled) { border-color: #e07b39; }
+    .option-card:disabled { opacity: 0.35; cursor: not-allowed; }
+
+    .option-icon {
+      font-size: 1.2rem;
+      color: #e07b39;
+      margin-bottom: 4px;
+    }
+
+    .option-name {
+      font-size: 0.85rem;
+      font-weight: bold;
+    }
+
+    .option-desc {
+      font-size: 0.72rem;
+      color: #555;
+      line-height: 1.4;
+    }
+
+    .option-soon {
+      font-size: 0.62rem;
+      color: #3a3a3a;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      margin-top: 4px;
+    }
+
     /* ── Footer ── */
     footer {
       padding: 8px 16px;
@@ -157,6 +233,30 @@
   </style>
 </head>
 <body>
+
+  <div id="modal-nuevo" class="modal hidden">
+    <div class="modal-panel">
+      <div class="modal-title">Nuevo</div>
+      <div class="modal-options">
+        <button class="option-card" id="opt-lienzo">
+          <div class="option-icon">&#9633;</div>
+          <div class="option-name">Lienzo en blanco</div>
+          <div class="option-desc">Pegá tu propio snippet Rust y ejecutalo directamente.</div>
+        </button>
+        <button class="option-card" id="opt-csv">
+          <div class="option-icon">&#8803;</div>
+          <div class="option-name">Desde CSV</div>
+          <div class="option-desc">RustBox analiza el archivo y arma el prompt para la IA.</div>
+        </button>
+        <button class="option-card" id="opt-carpeta" disabled>
+          <div class="option-icon">&#8230;</div>
+          <div class="option-name">Desde carpeta</div>
+          <div class="option-desc">RustBox lee la estructura y arma el prompt para la IA.</div>
+          <div class="option-soon">Próximamente</div>
+        </button>
+      </div>
+    </div>
+  </div>
 
   <header>
     <span id="status"></span>
@@ -266,13 +366,61 @@ serde_json = "1"'></textarea>
 
     let currentPath = null;
 
-    async function doNuevo() {
+    const modalNuevo = document.getElementById('modal-nuevo');
+
+    function lienzoEnBlanco() {
       codeEl.value = '';
       depsEl.value = '';
       outputEl.textContent = '// El resultado aparece acá';
       outputEl.className = '';
       currentPath = null;
       statusEl.textContent = '';
+    }
+
+    function abrirModalNuevo() {
+      modalNuevo.classList.remove('hidden');
+    }
+
+    function cerrarModalNuevo() {
+      modalNuevo.classList.add('hidden');
+    }
+
+    let csvAnalysis = null;
+
+    document.getElementById('opt-lienzo').addEventListener('click', () => {
+      lienzoEnBlanco();
+      cerrarModalNuevo();
+    });
+
+    document.getElementById('opt-csv').addEventListener('click', async () => {
+      cerrarModalNuevo();
+      statusEl.textContent = 'leyendo CSV...';
+      try {
+        const result = await invoke('analyze_csv');
+        if (!result) {
+          statusEl.textContent = '';
+          abrirModalNuevo();
+          return;
+        }
+        csvAnalysis = result;
+        statusEl.textContent = `${result.filename} — ${result.headers.length} columnas, ${result.row_count} filas`;
+      } catch (e) {
+        statusEl.textContent = 'error: ' + String(e);
+      }
+    });
+
+    modalNuevo.addEventListener('click', e => {
+      if (e.target === modalNuevo) cerrarModalNuevo();
+    });
+
+    document.addEventListener('keydown', e => {
+      if (e.key === 'Escape' && !modalNuevo.classList.contains('hidden')) {
+        cerrarModalNuevo();
+      }
+    });
+
+    function doNuevo() {
+      abrirModalNuevo();
     }
 
     async function doAbrir() {
